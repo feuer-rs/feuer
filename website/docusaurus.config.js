@@ -3,6 +3,7 @@ import { themes as prismThemes } from 'prism-react-renderer';
 export default {
   title: 'Feuer',
   tagline: 'Cost-aware caching in memory and on disk',
+  favicon: 'img/horse_logo.svg',
   url: 'https://feuer-rs.github.io',
   baseUrl: '/',
   organizationName: 'feuer-rs',
@@ -30,7 +31,7 @@ export default {
       title: 'Feuer',
       logo: {
         alt: 'Feuer flaming horse',
-        src: 'https://raw.githubusercontent.com/feuer-rs/feuer/main/horse_logo.svg',
+        src: 'img/horse_logo.svg',
       },
       items: [
         { to: '/', label: 'Introduction', position: 'left', activeBaseRegex: '^/$' },
