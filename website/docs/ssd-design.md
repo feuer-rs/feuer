@@ -30,7 +30,6 @@ This way you can also utilize the different performance profiles of disk and net
 Local NVMe SSDs are great for small random reads, while some network interfaces are much faster for large reads.
 
 Since Feuer does not know the application's network bandwidth, it lets the application decide when to fall through to the source.
-Also keep in mind that S3 GETs are not free, so you may want to limit fall-through to avoid unnecessary costs.
 
 When waiting reads reach `IoQueuesConfig::fallthrough_waiters`,
 Feuer notifies unchecked waiting callers that used

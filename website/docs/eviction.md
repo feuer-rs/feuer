@@ -9,12 +9,10 @@ evicts the lowest-scoring one.
 
 ## Retention scoring
 
-Both memory and disk score entries from their decayed request count and size.
-Both tiers see every lookup, even hits served from memory, so disk keeps hot
-fallback objects instead of going blind to them.
+Since we store the access history of every object, we can score entries based on their decayed score, which is the product of their decayed request count and a cost function.
+Both tiers have access to the same history, but you can use different scorers for memory and disk.
 
-You can express cost in whatever unit makes sense for your workload: latency,
-S3 request fees, CPU time, or bandwidth.
+You can express cost in whatever unit makes sense for your workload: latency, S3 request fees, CPU time, or bandwidth.
 
 ### Fetch cost (default)
 

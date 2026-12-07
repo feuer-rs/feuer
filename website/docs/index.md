@@ -13,6 +13,9 @@ Strong cache, strong performance.
 Feuer was built for object-storage search and analytics workloads such as [Quickwit](https://github.com/quickwit-oss/quickwit), where general-purpose hybrid caches like Foyer did not fit the workload:
 
 - **Cost-aware retention:** Retention is built around modeling the cost for each layer.
+- **Access History:**
+  - Track access history for each object to make better eviction decisions.
+  - Capture access traces for replay and analysis.
 - **Read-prioritized NVMe I/O:** Throttle writes dynamically under read pressure. See the [I/O queue explorer](/queues) for a side-by-side comparison with Foyer.
 - **Disk-to-source fall-through:** When the local SSD read queue saturates, Feuer lets the application decide if we should fall-through and refetch from S3 instead.
 
@@ -22,11 +25,11 @@ Memory-only opening works on every supported platform and needs no runtime, othe
 
 1. **Memory hit:** return the cached bytes.
 2. **Disk hit:** read and checksum-verify the object, then promote it to memory.
-3. **Miss:** call your callback, cache the result in memory, and queue a disk write when disk caching is enabled.
+3. **Miss:** Cache the result in memory, and queue a disk write when disk caching is enabled.
 
-Concurrent requests for the same key and callback error type share in-flight disk reads and source fetches. When disk reads back up, `get_or_fetch_with_disk_fallthrough` lets callers fetch directly from the source instead of waiting on disk.
+Concurrent requests for the same key share in-flight disk reads and source fetches.
 
-## Start here
+## Overview
 
 - [Quick start](quick-start.md): create a cache, share I/O queues, and check platform requirements.
 - [Disk I/O](ssd-design.md): read priority, write pacing, source fall-through, and 1-MiB chunk writes.
