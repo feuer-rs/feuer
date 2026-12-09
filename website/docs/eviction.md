@@ -21,7 +21,7 @@ reads as free:
 
 ```text
 fetch_cost = cost_per_request + payload_len × cost_per_byte
-score = decayed_request_count × fetch_cost / max(payload_len, 1)
+score = decayed_request_count × fetch_cost / payload_len
 ```
 
 The defaults are `cost_per_request = 0` and `cost_per_byte = 1`, which cancels
@@ -58,7 +58,7 @@ itself:
 ```text
 fallback_cost = fallback_cost_per_request + payload_len × fallback_cost_per_byte
 cache_read_cost = cache_read_cost_per_request + payload_len × cache_read_cost_per_byte
-score = decayed_request_count × (fallback_cost − cache_read_cost) / max(payload_len, 1)
+score = decayed_request_count × (fallback_cost − cache_read_cost) / payload_len
 ```
 
 If reading from that tier costs more than going to the fallback, the score goes

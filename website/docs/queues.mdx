@@ -61,7 +61,7 @@ import '@site/src/css/explorers.css';
         <Detail className="node">
           <summary><span className="node-name">Read path</span><span className="node-meta">foreground · await · optional fallthrough</span></summary>
           <div className="node-body">
-            <p>A memory miss joins or starts a shared in-flight fetch (keyed by object key hash and error type). If disk has the object, the fetch acquires payload-read admission and waits for an integrity-checked disk read.</p>
+            <p>A memory miss joins or starts a shared in-flight fetch. If disk has the object, the fetch acquires payload-read admission and waits for a checksum-verified disk read.</p>
             <div className="flow">
               <span>Disk hit</span><span className="arrow">→</span>
               <span>Payload-read permit</span><span className="arrow">→</span>
@@ -72,8 +72,8 @@ import '@site/src/css/explorers.css';
             <Detail className="node">
               <summary><span className="node-name">Payload-read admission &amp; fallthrough</span><span className="node-meta">64 permits · configurable waiters</span></summary>
               <div className="node-body">
-                <p><code>PayloadReadQueue</code> limits concurrent cached payload reads to <strong>64 permits</strong> across all files sharing an <code>IoQueues</code> instance.</p>
-                <p>When waiting payload reads reach <code>IoQueuesConfig::fallthrough_waiters</code> (default <strong>64</strong>, independent of the 64 active permits), all unchecked waiters are notified to evaluate their fallthrough predicate (such as <code>get_or_fetch_with_disk_fallthrough</code>) before starting any disk I/O.</p>
+                <p><code>PayloadReadQueue</code> limits concurrent cached payload reads to <strong>64 permits</strong> across all caches sharing an <code>IoQueues</code> instance.</p>
+                <p>When waiting payload reads reach <code>IoQueuesConfig::fallthrough_waiters</code> (default <strong>64</strong>), unchecked waiters are notified to run their fallthrough predicate (<code>get_or_fetch_with_disk_fallthrough</code>) before starting any disk I/O.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring/read_admission.rs">feuer-storage/src/uring/read_admission.rs · PayloadReadQueue::acquire_permit</a>
               </div>
             </Detail>
@@ -81,10 +81,8 @@ import '@site/src/css/explorers.css';
             <Detail className="node">
               <summary><span className="node-name">Channel admission</span><span className="node-meta">64 waiting + 64 active</span></summary>
               <div className="node-body">
-                <p>A Tokio <code>mpsc::channel(64)</code> reserves waiting-channel capacity with <code>reserve().await</code>. A full channel yields the submitting task rather than blocking its executor thread.</p>
-                <p>Reserved capacity for preparing requests and queued requests share the channel's 64-position limit. The worker has <strong>64 additional active slots</strong>. Channel capacity is freed as soon as the worker receives a request. Callers waiting to reserve are outside these counts and trigger write pacing while waiting.</p>
-                <p className="note">There is no raw-I/O byte budget. A multi-MiB read reserves initial channel capacity before allocating its aligned buffer, then queues disjoint 1-MiB pieces concurrently into that allocation with fresh reservations. Request counts do not cap read-buffer memory.</p>
-                <p>Startup recovery reads metadata with blocking direct I/O outside these io_uring queues before the cache begins serving lookups.</p>
+                <p>A Tokio <code>mpsc::channel(64)</code> bounds queued reads with async <code>reserve().await</code>, yielding the task instead of blocking its executor thread. The worker holds up to <strong>64 active slots</strong> in the ring, and callers waiting to reserve trigger write pacing.</p>
+                <p className="note">A multi-MiB read waits for initial channel capacity before allocating its aligned buffer, then queues disjoint 1-MiB pieces concurrently into that allocation.</p>
                 <Detail className="source">
                   <summary>Code · async channel reservation</summary>
                   <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring.rs">feuer-storage/src/uring.rs · IoQueueHandle::reserve_channel_capacity</a>
@@ -102,8 +100,8 @@ import '@site/src/css/explorers.css';
             <Detail className="node">
               <summary><span className="node-name">Channel → active</span><span className="node-meta">no pending list</span></summary>
               <div className="node-body">
-                <p>Submission sends through the reserved channel permit without another admission wait, signals the worker's eventfd, and returns a oneshot reply receiver. Multi-piece reads submit all 1-MiB pieces before awaiting their replies.</p>
-                <p>The worker moves requests in channel order into io_uring's submission queue while the active request array has room. It discards requests whose callers canceled. When the array is full, requests stay in the channel. The array retains requests and their buffers through completion.</p>
+                <p>Submission sends through the reserved channel permit, signals the worker's <code>eventfd</code>, and returns a oneshot reply receiver. Multi-piece reads submit all 1-MiB pieces before awaiting their replies.</p>
+                <p>The worker moves requests from the channel into <code>io_uring</code> while active slots are available, keeping requests and their buffers alive until completion.</p>
                 <Detail className="source">
                   <summary>Code · enqueue and wake the worker</summary>
                   <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring.rs">feuer-storage/src/uring.rs · IoQueueHandle::submit_request</a>
@@ -119,9 +117,9 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Verification → memory promotion</span><span className="node-meta">whole object · zero-copy promotion</span></summary>
               <div className="node-body">
-                <p>For a persisted entry, the disk cache reads and checksum-verifies the <strong>entire object</strong> without reading metadata or neighboring entries. Concurrent readers for the same object share one disk read and verification through a <code>OnceCell</code>. Hits still sitting in a shard's small-entry RAM buffer return a copy directly without any disk I/O.</p>
-                <p>Readers carry an address, length, and expected checksum rather than blocking disk reuse. If eviction reuses a chunk while a read is in flight, checksum verification catches the mismatch and turns it into a cache miss so the lookup can fall back to the source callback. I/O errors also become misses without removing the entry, while checksum mismatches remove the indexed entry. A disk hit never schedules another disk write.</p>
-                <p className="note">Verified bytes pass through the optional memory admission filter and move into the memory cache by reusing the pooled <code>AlignedBuffer</code> without copying, charging its backing capacity against the memory target.</p>
+                <p>For a persisted entry, the disk cache reads and checksum-verifies the <strong>entire object</strong> directly without reading metadata or neighboring entries. Concurrent readers share one disk read and verification through a <code>OnceCell</code>. Hits sitting in a shard's small-entry RAM buffer return without disk I/O.</p>
+                <p>Readers do not pin disk chunks. If eviction reuses a chunk while a read is in flight, checksum verification catches the mismatch and turns it into a cache miss so the lookup falls back to the source callback.</p>
+                <p className="note">Verified bytes pass through the optional memory admission filter and enter the memory cache by reusing the pooled <code>AlignedBuffer</code> without copying.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer/src/cache.rs">feuer/src/cache.rs · Cache::get_or_fetch</a>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache.rs">feuer-storage/src/disk_cache.rs · fetch_from_disk</a>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/docs/format.md">docs/format.md · Write ordering and reuse</a>
@@ -133,7 +131,7 @@ result_receiver`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Disk-write queue</span><span className="node-meta">512 entries / cache · skip if full</span></summary>
           <div className="node-body">
-            <p>After a fetch (or explicit insert) passes the optional disk admission filter, Feuer queues a background disk write. <code>DiskCache</code> owns this queue <strong>above</strong> the raw write-I/O queue so lookups never block on SSD writeback.</p>
+            <p>After a fetch or insert passes the optional disk admission filter, Feuer queues a background disk write. <code>DiskCache</code> owns this queue <strong>above</strong> the raw write-I/O queue so lookups never block on SSD writeback.</p>
             <div className="flow">
               <span>Accepted payload</span><span className="arrow">→</span>
               <span>try_reserve</span><span className="arrow">→</span>
@@ -143,8 +141,8 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Skip disk writes when full</span><span className="node-meta">Tokio mpsc</span></summary>
               <div className="node-body">
-                <p>Each cache's channel holds up to 512 queued entries. <code>try_reserve()</code> returns immediately, so a full or closed queue simply skips the disk write while the lookup succeeds.</p>
-                <p className="note">Queued and active payload bytes are tracked by metrics, with no separate byte cap or memory-cache charge. The queue can keep a payload alive in RAM briefly even after its memory-cache entry is evicted.</p>
+                <p>Each cache's channel holds up to 512 queued entries. <code>try_reserve()</code> returns immediately, so a full queue simply skips the disk write while the lookup succeeds.</p>
+                <p className="note">Queued payload bytes are tracked by metrics and are outside the memory-cache target.</p>
                 <Detail className="source">
                   <summary>Code · best-effort disk-write admission</summary>
                   <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/write_queue.rs">feuer-storage/src/disk_cache/write_queue.rs · enqueue_if_space_available (excerpt)</a>
@@ -165,8 +163,8 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">One worker, small-entry packing</span><span className="node-meta">1-MiB buffers · 60-second flush</span></summary>
               <div className="node-body">
-                <p>SSDs perform better with large writes than scattered small ones, so each disk shard packs small objects (under 512 KiB after 4-KiB alignment) into a 1-MiB RAM buffer before writing. Larger objects bypass the buffer and write directly to consecutive whole 1-MiB chunks.</p>
-                <p>A shard's buffer flushes as a single 1-MiB write when it fills up, when the next small object does not fit, or after a 60-second timer. While objects sit in the RAM buffer, lookups can already serve them without disk I/O (briefly missing only while a chunk is mid-flush before publication). When a cache closes, the worker drains queued writes and discards any remaining partial buffers.</p>
+                <p>Each disk shard packs small objects (under 512 KiB after 4-KiB alignment) into a 1-MiB RAM buffer before writing. Larger objects bypass the buffer and write directly to consecutive whole 1-MiB chunks.</p>
+                <p>A shard's buffer flushes as a single 1-MiB write when it fills up, when the next object does not fit, or after 60 seconds. Lookups can serve buffered objects directly from RAM without disk I/O. On close, the worker drains queued writes and discards partial buffers.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/write_queue.rs">feuer-storage/src/disk_cache/write_queue.rs · background writes</a>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/small_entry_buffer.rs">feuer-storage/src/disk_cache/small_entry_buffer.rs · buffering and timer</a>
               </div>
@@ -175,8 +173,8 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Publish after payload writes finish</span><span className="node-meta">best-effort metadata persistence</span></summary>
               <div className="node-body">
-                <p>Entries are added to the in-memory disk index only after their payload bytes finish writing to disk. A separate background task persists dirty metadata pages once per second without <code>fsync</code> or shutdown flushes, keeping recovery fast and best-effort rather than crash-durable.</p>
-                <p>Written payload chunks are immutable. Once every entry in a chunk has been evicted from the index, the chunk immediately returns to the free list without waiting for in-flight readers or metadata writes. If an in-flight read overlaps with a reused chunk, payload checksum verification catches it and turns the read into a miss.</p>
+                <p>Entries enter the in-memory disk index only after their payload writes complete. A separate background task persists dirty metadata pages once per second without <code>fsync</code>, keeping recovery fast and best-effort.</p>
+                <p>Written payload chunks are immutable and return to the free list as soon as their last entry is evicted, without waiting for in-flight readers or metadata writes.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/writer.rs">feuer-storage/src/disk_cache/writer.rs · payload then publication</a>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/allocation.rs">feuer-storage/src/allocation.rs · hold_chunks_until_payloads_released / release_payload</a>
               </div>
@@ -187,7 +185,7 @@ result_receiver`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Write-I/O queue</span><span className="node-meta">8 waiting + 8 active · throttled on read pressure</span></summary>
           <div className="node-body">
-            <p>Same admission and worker machinery as reads, with its own channel, active slots, thread, and ring. All disk-cache shards share these queues, and multiple caches can share one <code>IoQueues</code> instance across files. When reads saturate the read queue, the write worker throttles new writes to protect read latency.</p>
+            <p>Same worker machinery as reads, with its own channel, active slots, thread, and ring. All disk shards share these queues, and multiple caches can share one <code>IoQueues</code> instance across files. Under read pressure, the write worker throttles new writes to protect read latency.</p>
             <div className="flow">
               <span>Payload + metadata writes</span><span className="arrow">→</span>
               <span>reserve().await</span><span className="arrow">→</span>
@@ -198,8 +196,8 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Throttling writes under read pressure</span><span className="node-meta">QD1 · 1 GiB/s · 100 ms hold</span></summary>
               <div className="node-body">
-                <p>Heavy background writes compete with foreground reads inside the SSD and spike read tail latency. Whenever reads are waiting for read-channel capacity, the write worker switches from 8 concurrent writes to <strong>one write at a time</strong> and paces submissions at <strong>1 GiB/s</strong> (charging each write's full byte length with no idle burst credit).</p>
-                <p>The throttle stays active for <strong>100 ms</strong> after the last waiting read clears so bursts of reads stay protected, and restarts if reads back up again. Active writes already submitted finish normally, and pending writes stay in the write channel to apply backpressure upstream. With shared <code>IoQueues</code>, read pressure on any attached cache throttles writes across all of them.</p>
+                <p>Heavy background writes compete with foreground reads inside the SSD and spike read tail latency. Whenever reads wait for read-channel capacity, the write worker switches from 8 concurrent writes to <strong>one write at a time</strong> paced at <strong>1 GiB/s</strong>.</p>
+                <p>The throttle holds for <strong>100 ms</strong> after the last waiting read clears so bursts stay protected. Already-submitted writes finish normally, and pending writes stay in the write channel to apply backpressure upstream. With shared <code>IoQueues</code>, read pressure on any attached cache throttles writes across all of them.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring/write_admission.rs">feuer-storage/src/uring/write_admission.rs · WriteRateLimit</a>
               </div>
             </Detail>
@@ -207,8 +205,7 @@ result_receiver`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Why eight active writes?</span><span className="node-meta">local SSD measurement</span></summary>
               <div className="node-body">
-                <p>When reads are not backed up, active writes are capped at 8 with a separate 8-request waiting channel. On local NVMe, 1-MiB writes saturated near 1.83 GB/s at QD8. Raising depth to QD64 added no write-only throughput and raised write p99 from 4.6 to 47 ms while worsening small-read latency.</p>
-                <p>This is hardware/workload-specific evidence, not a universal optimal depth or a measurement of the current metadata-write pipeline.</p>
+                <p>Without read pressure, active writes are capped at 8 with an 8-request waiting channel. On local NVMe, 1-MiB writes saturated near 1.83 GB/s at QD8. Raising depth to QD64 added no write throughput and raised write p99 from 4.6 ms to 47 ms while hurting small-read latency.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/experiments/ssd/uring-20260928/RESULT.md">experiments/ssd/uring-20260928/RESULT.md</a>
                 <Detail className="source">
                   <summary>Code · current limits</summary>
@@ -225,8 +222,7 @@ const MAX_IN_FLIGHT_WRITES: usize = 8;`}</CodeBlock>
               <summary><span className="node-name">Two kinds of write pressure</span><span className="node-meta">skip vs await</span></summary>
               <div className="node-body">
                 <p><strong>Disk-write queue full:</strong> the lookup skips scheduling a disk copy.</p>
-                <p><strong>Raw write channel full:</strong> the background work awaits a channel reservation. The successful lookup does not wait for that disk write.</p>
-                <p>Preparing and queued writes share eight channel positions, with up to eight more writes active. Shared queues apply these limits across all attached files, in arrival order without per-cache fairness. Each physical operation transfers at most 1 MiB, and input slices can share larger backing allocations. There is no byte-budget semaphore.</p>
+                <p><strong>Raw write channel full:</strong> the background writer awaits channel space. Lookups never wait for disk writes.</p>
               </div>
             </Detail>
           </div>
@@ -235,8 +231,8 @@ const MAX_IN_FLIGHT_WRITES: usize = 8;`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Independent caches, shared I/O</span><span className="node-meta">file ownership stays separate</span></summary>
           <div className="node-body">
-            <p>Passing clones of one <code>IoQueues</code> instance shares the read/write rings, payload-read permits, and pacing limits across multiple caches. Each cache still keeps its own contents, capacities, eviction, history, buffer pool, file lock, and 512-entry background-write queue.</p>
-            <p>Each queued or active I/O request retains its target file and lock through completion, including after caller cancellation. Idle queues retain no files, and returned bytes retain only RAM. Dropping one cache does not stop the others. The last queue owner drains submitted I/O and joins both workers.</p>
+            <p>Passing clones of one <code>IoQueues</code> instance shares the read/write rings, payload-read permits, and pacing limits across multiple caches. Each cache keeps its own contents, capacities, eviction, history, buffer pool, file lock, and 512-entry background-write queue.</p>
+            <p>Dropping one cache leaves the others running; dropping the last owner drains submitted I/O and stops both workers.</p>
             <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring.rs">feuer-storage/src/uring.rs · IoQueues / IoRequest</a>
             <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer/examples/shared_io_objects.rs">feuer/examples/shared_io_objects.rs · shared queues and independent files</a>
           </div>
@@ -245,12 +241,12 @@ const MAX_IN_FLIGHT_WRITES: usize = 8;`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Inside each I/O worker</span><span className="node-meta">wake → submit → complete</span></summary>
           <div className="node-body">
-            <p>Each direction has one thread owning its ring. Physical I/O requests are aligned to 4 KiB and at most 1 MiB. A logical cache read can queue multiple 1-MiB pieces concurrently.</p>
+            <p>Each direction runs a dedicated thread owning its <code>io_uring</code> ring. Physical I/O requests are 4-KiB-aligned and capped at 1 MiB.</p>
             <Detail className="node">
               <summary><span className="node-name">Sleep without stalling new work</span><span className="node-meta">ring fd + eventfd</span></summary>
               <div className="node-body">
-                <p>The loop collects completions, moves requests from the channel into io_uring's submission queue while the active request array has room, and submits. Interrupted and short submissions are retried before sleeping. Temporary resource pressure (<code>EAGAIN</code>) waits up to 1 ms before retrying, even if no accepted request can produce a completion. Once all prepared submissions have reached the kernel, it sleeps in <code>poll</code> watching both the ring and an eventfd.</p>
-                <p>New submissions signal the eventfd, so fresh work can wake the worker even while a slow operation is outstanding. Write pacing sets a poll timeout so admission resumes even when no request is active. Pending writes remain in the channel and preserve backpressure.</p>
+                <p>Each iteration drains completions, pulls ready requests from the channel into <code>io_uring</code> up to the active limit, submits them, and then sleeps in <code>poll</code> watching both the ring fd and an <code>eventfd</code>.</p>
+                <p>New submissions signal the <code>eventfd</code> so fresh work wakes the worker immediately even while slow operations are in flight. Write pacing sets a <code>poll</code> timeout so throttled writes resume on schedule.</p>
                 <Detail className="source">
                   <summary>Code · wait for completion or wakeup</summary>
                   <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring.rs">feuer-storage/src/uring.rs · wait_for_completion_or_wakeup (excerpt)</a>
@@ -274,14 +270,8 @@ let result = unsafe {
             <Detail className="node">
               <summary><span className="node-name">Completion and cancellation</span><span className="node-meta">oneshot reply</span></summary>
               <div className="node-body">
-                <p>A completion identifies its active slot. Full completion sends buffers or an error through the request's oneshot channel and frees that active slot. Channel capacity was already released when the worker received the request.</p>
-                <ul>
-                  <li><strong>Still queued:</strong> requests whose reply receiver is closed are discarded when the worker receives them.</li>
-                  <li><strong>Already active:</strong> buffers stay owned through completion, even if the caller has gone away.</li>
-                  <li><strong>Interrupted or aligned short I/O:</strong> retry the remaining work. Invalid short completion becomes an error.</li>
-                  <li><strong>Normal shutdown:</strong> drain outstanding work, then join the worker.</li>
-                  <li><strong>Unrecoverable queue failure or thread unwind:</strong> retain uncertain active buffers, files, and locks until process exit. Closing the ring alone does not prove the kernel has stopped using them. Per-request error completions release resources normally.</li>
-                </ul>
+                <p>When a request finishes, the worker sends the buffer or error over its oneshot channel and frees the active slot.</p>
+                <p>Queued requests whose caller already canceled are skipped before submission. Requests already submitted to the kernel keep their buffers alive until completion so cancellation is safe for <code>io_uring</code>.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/uring.rs">feuer-storage/src/uring.rs · apply_completion_result / queue_requests_for_submission</a>
               </div>
             </Detail>
@@ -291,8 +281,8 @@ let result = unsafe {
         <Detail className="node">
           <summary><span className="node-name">Optional access-trace queue</span><span className="node-meta">262,144 events · drop when full</span></summary>
           <div className="node-body">
-            <p><code>with_trace(callback)</code> adds a separate event queue shared by that handle and its clones. Lookups attempt to enqueue a start before fetching and an outcome before returning using <code>try_send</code>. Cancellation can leave an unmatched start. A full queue <strong>drops events</strong> rather than waiting, so trace delivery never delays lookups.</p>
-            <p>One worker delivers binary packages serially at 8 MiB or when all trace handles are dropped, with no timed delivery. Trace buffers are outside cache capacity. Receiver errors stop delivery without changing lookup results. Persistence and retries belong to the receiver. Dropping the last trace handle drains the tail asynchronously without waiting, so runtime shutdown can lose it.</p>
+            <p><code>with_trace(callback)</code> adds a separate 262,144-event queue shared by that handle and its clones. Lookups enqueue start and outcome events with <code>try_send</code> and <strong>drop events when full</strong>, so slow trace storage never delays lookups.</p>
+            <p>A background worker batches events into 8-MiB binary packages and delivers them serially to your callback.</p>
             <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/docs/access-trace.md">docs/access-trace.md · queue, delivery, and persistence contract</a>
             <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer/src/access_trace.rs">feuer/src/access_trace.rs · AccessTrace</a>
           </div>
@@ -334,7 +324,7 @@ let result = unsafe {
         <Detail className="node">
           <summary><span className="node-name">Read &amp; write input queues</span><span className="node-meta">4,096 each / shard</span></summary>
           <div className="node-body">
-            <p>Each worker receives two standard-library synchronous channels: one for reads, one for writes. Requests are routed by <code>partition.id() % threads</code>.</p>
+            <p>Each worker has two standard-library synchronous channels (one for reads, one for writes), routed by <code>partition.id() % threads</code>.</p>
             <div className="flow">
               <span>Partition</span><span className="arrow">→</span>
               <span>Direction channel</span><span className="arrow">→</span>
@@ -344,8 +334,7 @@ let result = unsafe {
             <Detail className="node">
               <summary><span className="node-name">What happens when a channel fills?</span><span className="node-meta">blocking send</span></summary>
               <div className="node-body">
-                <p>Submission calls <code>SyncSender::send</code> before returning the asynchronous completion handle. If the channel is full, the calling thread can block until a worker receives an item.</p>
-                <p><strong>Queue admission</strong> uses a synchronous send; completion is awaited asynchronously.</p>
+                <p>Submission calls <code>SyncSender::send</code> before returning the async completion handle. If a channel is full, the calling thread blocks until the worker drains an item; completion is awaited asynchronously.</p>
                 <Detail className="source">
                   <summary>Code · channel capacity and synchronous send</summary>
                   <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L188">foyer/foyer-storage/src/io/engine/uring.rs:188–200 (excerpt)</a>
@@ -366,9 +355,8 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Waiting-channel and in-flight limits</span><span className="node-meta">different boundaries</span></summary>
               <div className="node-body">
-                <p>The two channels can each hold 4,096 waiting requests. Separately, the ring limits combined in-flight reads and writes to the configured depth, 64 by default.</p>
-                <p>Like Feuer's waiting-channel limits, these capacities exclude operations already removed for submission. Feuer separately allows 64 active reads and 8 active writes; Foyer's active limit is shared between directions.</p>
-                <p className="note">These request-count limits impose no payload-byte cap. Memory limits in Foyer's upper storage layers are outside this comparison's scope.</p>
+                <p>Each direction channel holds up to 4,096 waiting requests, while the ring limits combined in-flight reads and writes to the configured depth (64 by default).</p>
+                <p>Where Feuer separates 64 active reads and 8 active writes onto independent rings, Foyer shares one active depth limit across both directions.</p>
               </div>
             </Detail>
           </div>
@@ -377,12 +365,12 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Weighted scheduler</span><span className="node-meta">shared depth · default 64</span></summary>
           <div className="node-body">
-            <p>One worker chooses between both input queues and submits to one ring. Reads and writes share the same in-flight limit.</p>
+            <p>One worker chooses between both input queues and submits to a single ring. Reads and writes share the same in-flight limit.</p>
             <Detail className="node">
               <summary><span className="node-name">How does it choose?</span><span className="node-meta">read/write weight</span></summary>
               <div className="node-body">
-                <p>When <code>read_inflight &lt; write_inflight × weight</code>, try reads first; otherwise try writes first. If the preferred channel is empty, try the other.</p>
-                <p>Default weight is 1.0. This is a target in-flight ratio—not a fixed 32/32 partition, a bandwidth guarantee, or preemption of already-submitted work.</p>
+                <p>When <code>read_inflight &lt; write_inflight × weight</code>, it pulls from reads first; otherwise it pulls from writes first, falling back to the other queue if empty.</p>
+                <p>Default weight is 1.0, targeting an in-flight ratio rather than a fixed partition or bandwidth cap.</p>
                 <Detail className="source">
                   <summary>Code · shared cap and direction selection</summary>
                   <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L284">foyer/foyer-storage/src/io/engine/uring.rs:284–317 (condensed)</a>
@@ -404,8 +392,8 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
                 <ul>
                   <li><code>with_threads</code>: number of workers/rings; default 1.</li>
                   <li><code>with_io_depth</code>: shared ring depth per worker; default 64.</li>
-                  <li><code>with_weight</code>: desired read/write in-flight ratio; default 1.0.</li>
-                  <li>CPU affinity, SQPOLL, and IOPOLL are also available. Both polling flags default to false.</li>
+                  <li><code>with_weight</code>: target read/write in-flight ratio; default 1.0.</li>
+                  <li>Optional CPU affinity, <code>SQPOLL</code>, and <code>IOPOLL</code> flags (disabled by default).</li>
                 </ul>
                 <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L62">foyer/foyer-storage/src/io/engine/uring.rs:62–151 · configuration</a>
               </div>
@@ -416,12 +404,11 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
         <Detail className="node">
           <summary><span className="node-name">Worker loop &amp; completions</span><span className="node-meta">continuous userspace polling</span></summary>
           <div className="node-body">
-            <p>The worker tries to fill the ring, submits when there is in-flight work, drains completion entries, and repeats. The shown loop has no sleep or blocking wait when idle.</p>
+            <p>The worker loops continuously: fill the ring, submit in-flight work, drain completions, and repeat without sleeping when idle.</p>
             <Detail className="node">
-              <summary><span className="node-name">Worker-thread polling and kernel polling</span><span className="node-meta">two different mechanisms</span></summary>
+              <summary><span className="node-name">Userspace loop vs. poll wakeup</span><span className="node-meta">busy loop vs. eventfd</span></summary>
               <div className="node-body">
-                <p>This continuous loop runs in Foyer's worker thread even with SQPOLL and IOPOLL disabled. Those optional flags control separate kernel-side behavior.</p>
-                <p>Feuer instead blocks in <code>poll</code> until a ring completion or eventfd wakeup. That avoids idle spinning, but wakeup cost versus polling latency remains a measurement question.</p>
+                <p>Foyer's worker thread spins in userspace even with kernel <code>SQPOLL</code> and <code>IOPOLL</code> disabled. Feuer blocks in <code>poll</code> until a ring completion or <code>eventfd</code> wakeup, avoiding idle CPU burn.</p>
                 <Detail className="source">
                   <summary>Code · worker loop</summary>
                   <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L283">foyer/foyer-storage/src/io/engine/uring.rs:283–365 (condensed)</a>
@@ -443,8 +430,7 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
             <Detail className="node">
               <summary><span className="node-name">Returning to the caller</span><span className="node-meta">oneshot reply</span></summary>
               <div className="node-body">
-                <p>Completion data identifies the request context. The worker decrements the appropriate in-flight counter and sends its result through a oneshot channel.</p>
-                <p>The caller's asynchronous I/O handle awaits that channel and returns the buffer with the result. Read and write requests use separate completion channels and share one ring per shard.</p>
+                <p>Each completion decrements its direction's in-flight counter and delivers the buffer and result over the request's oneshot channel.</p>
                 <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L344">foyer/foyer-storage/src/io/engine/uring.rs:344–362 · completions</a>
                 <a className="source-label" href="https://github.com/foyer-rs/foyer/blob/main/foyer-storage/src/io/engine/uring.rs#L403">Same file:403–412 · caller awaits reply</a>
               </div>
@@ -478,7 +464,7 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
             <tr>
               <th scope="row">Feuer payload-read admission</th>
               <td>Await permit, or fall through at threshold</td>
-              <td>Foreground disk reads wait for one of 64 permits. At <code>fallthrough_waiters</code> (default 64) waiting reads, eligible callers can fall through to the source callback before any disk I/O.</td>
+              <td>Foreground disk reads wait for one of 64 permits. At <code>fallthrough_waiters</code> (default 64), eligible callers can fall through to the source callback before any disk I/O.</td>
             </tr>
             <tr>
               <th scope="row">Feuer write throttling</th>
@@ -493,7 +479,7 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
             <tr>
               <th scope="row">Feuer raw I/O</th>
               <td>Await channel reservation</td>
-              <td>The submitting task waits: foreground on reads, background for disk-cache writes. Startup recovery uses blocking direct I/O outside these queues.</td>
+              <td>The submitting task waits: foreground on reads, background for disk-cache writes.</td>
             </tr>
             <tr>
               <th scope="row">Feuer access-trace queue</th>
@@ -503,16 +489,16 @@ let (tx, rx) = mpsc::sync_channel(4096);`}</CodeBlock>
             <tr>
               <th scope="row">Foyer io_uring input</th>
               <td>Blocking channel send</td>
-              <td>The calling thread can wait for channel space. Later completion is awaited asynchronously.</td>
+              <td>The calling thread waits for channel space. Completion is awaited asynchronously.</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p className="note">Feuer's separate read and write rings compete for the same SSD. Foyer's shared ring offers configurable weighted scheduling.</p>
+      <p className="note">Feuer uses separate read and write rings with read-pressure write throttling. Foyer shares one ring per shard with weighted scheduling.</p>
     </div>
   </Detail>
 
   <p className="footnote">
-    Based on source snapshot: Feuer <code>0.1.0</code> · Foyer <code>14c2d88</code>. Foyer details cover only its <code>io_uring</code> backend.
+    Based on source snapshot: Feuer <code>0.2.0</code> · Foyer <code>14c2d88</code>. Foyer details cover only its <code>io_uring</code> backend.
   </p>
 </ExplorerContainer>

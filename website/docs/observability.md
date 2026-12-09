@@ -71,15 +71,14 @@ let cache = feuer::Cache::builder()
     });
 ```
 
-- Every lookup writes a start event and an outcome event (41 bytes each) with
-  the 128-bit key hash and payload size, without payload bytes.
+- Every lookup records start and outcome events with the 128-bit key hash and
+  payload size, without payload bytes.
 - A background task batches events into 8-MiB `FETR v1` packages and calls your
-  callback serially. If the 65,536-event queue fills up, events are dropped so
-  slow storage never slows down lookups.
+  callback serially. If the event queue fills up, events are dropped so slow
+  storage never slows down lookups.
 - Key hashes can still identify objects, so treat trace files as sensitive.
-- Dropping the last cache handle triggers delivery of whatever is buffered
-  without waiting. Make sure you wait for your callback to finish before
-  shutting down the runtime.
+- Dropping the last cache handle flushes buffered events asynchronously. Wait
+  for your callback to finish before shutting down the runtime.
 
 See [`trace_to_disk.rs`](https://github.com/feuer-rs/feuer/blob/main/feuer/examples/trace_to_disk.rs)
 for a working example,

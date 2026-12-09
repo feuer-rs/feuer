@@ -101,7 +101,7 @@ Feuer needs Rust **1.91.0** or newer (edition 2024).
 | Memory cache | Yes | Yes | Yes |
 | Disk cache (`io_uring` + `O_DIRECT`) | Yes | — | — |
 
-Disk caching needs Linux, a Tokio runtime for background workers, `io_uring`, and a filesystem that supports `O_DIRECT` and `STATX_DIOALIGN`. If you run in containers, make sure seccomp allows `io_uring`.
+Disk caching needs Linux, a Tokio runtime for background workers, `io_uring`, and a filesystem that supports `O_DIRECT`. If you run in containers, make sure seccomp allows `io_uring`.
 
 ## Keys and recovery
 
