@@ -260,7 +260,7 @@ export const toc = [
                 <p className="callout">The periodic writer writes later dirty metadata chunks before links pointing to them. Removal does not wait for those writes, and failed metadata writes are not retried. Periodic metadata writes issue no fsync or fdatasync, and there is no shutdown metadata flush. Completion gives no crash-durability or power-loss ordering guarantee. Opening an incompatible cache syncs cleared metadata chains before publishing and syncing a new header and secret key. Older formats are not migrated.</p>
               </div>
             </Detail>
-            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/format.md">format.md · disk format v16</a>
+            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/docs/format.md">docs/format.md · disk format v16</a>
             <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/metadata.rs">feuer-storage/src/disk_cache/metadata.rs · periodic metadata writes</a>
             <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache/small_entry_buffer.rs">feuer-storage/src/disk_cache/small_entry_buffer.rs · buffering and flushing</a>
           </div>
@@ -455,7 +455,7 @@ export const toc = [
                 <p>Labels are fixed and never contain object identities or cache names. Gauges track queued writes, buffer ownership, and reserved chunks.</p>
               </div>
             </Detail>
-            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/metrics.md">metrics.md · metric reference and accounting rules</a>
+            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/docs/metrics.md">docs/metrics.md · metric reference and accounting rules</a>
           </div>
         </Detail>
         <Detail className="branch">
@@ -463,7 +463,7 @@ export const toc = [
           <div className="content">
             <p><code>with_trace(callback)</code> requires Tokio and registers an async receiver for that handle and its clones. Each lookup attempts to enqueue a start and a completed outcome. Cancellation can leave an unmatched start. Payloads are not traced, and object keys are hashed rather than anonymized.</p>
             <p>A 262,144-event queue uses <code>try_send</code> and <strong>drops events when full</strong>, so slow trace delivery never delays lookups. One worker delivers binary <code>FETR</code> v1 packages serially at 8 MiB or when all trace handles are dropped, with no timer. Trace memory sits outside cache capacity. Receiver errors stop delivery without changing lookup results. Dropping the last trace handle drains the tail asynchronously without waiting, so runtime shutdown can lose it.</p>
-            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/access-trace.md">access-trace.md · FETR v1 and receiver contract</a>
+            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/docs/access-trace.md">docs/access-trace.md · FETR v1 and receiver contract</a>
             <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/feuer/src/access_trace.rs">feuer/src/access_trace.rs · AccessTrace</a>
           </div>
         </Detail>
@@ -478,7 +478,6 @@ export const toc = [
               <li><strong>No hard total-memory cap.</strong> Active reads and downloads, caller-held buffers, pending disk writes, typed metadata slots, trace buffers, and request-history counters sit outside the memory-cache target.</li>
             </ul>
             <p>This explorer describes the current experimental disk layout and allocator. The on-disk interface may change.</p>
-            <a className="source" href="https://github.com/feuer-rs/feuer/blob/main/implementation-status.md">implementation-status.md · implemented and remaining work</a>
           </div>
         </Detail>
       </div>

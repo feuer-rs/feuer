@@ -4,7 +4,7 @@ slug: /
 sidebar_position: 1
 ---
 
-![Feuer — cost-aware tiered cache](https://raw.githubusercontent.com/feuer-rs/feuer/main/full_logo.svg?v=cfeda6a)
+![Feuer — cost-aware tiered cache](https://raw.githubusercontent.com/feuer-rs/feuer/main/logo/full_logo.svg?v=cfeda6a)
 
 Strong cache, strong performance.
 

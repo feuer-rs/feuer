@@ -124,7 +124,7 @@ result_receiver`}</CodeBlock>
                 <p className="note">Verified bytes pass through the optional memory admission filter and move into the memory cache by reusing the pooled <code>AlignedBuffer</code> without copying, charging its backing capacity against the memory target.</p>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer/src/cache.rs">feuer/src/cache.rs · Cache::get_or_fetch</a>
                 <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer-storage/src/disk_cache.rs">feuer-storage/src/disk_cache.rs · fetch_from_disk</a>
-                <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/format.md">format.md · Write ordering and reuse</a>
+                <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/docs/format.md">docs/format.md · Write ordering and reuse</a>
               </div>
             </Detail>
           </div>
@@ -293,7 +293,7 @@ let result = unsafe {
           <div className="node-body">
             <p><code>with_trace(callback)</code> adds a separate event queue shared by that handle and its clones. Lookups attempt to enqueue a start before fetching and an outcome before returning using <code>try_send</code>. Cancellation can leave an unmatched start. A full queue <strong>drops events</strong> rather than waiting, so trace delivery never delays lookups.</p>
             <p>One worker delivers binary packages serially at 8 MiB or when all trace handles are dropped, with no timed delivery. Trace buffers are outside cache capacity. Receiver errors stop delivery without changing lookup results. Persistence and retries belong to the receiver. Dropping the last trace handle drains the tail asynchronously without waiting, so runtime shutdown can lose it.</p>
-            <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/access-trace.md">access-trace.md · queue, delivery, and persistence contract</a>
+            <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/docs/access-trace.md">docs/access-trace.md · queue, delivery, and persistence contract</a>
             <a className="source-label" href="https://github.com/feuer-rs/feuer/blob/main/feuer/src/access_trace.rs">feuer/src/access_trace.rs · AccessTrace</a>
           </div>
         </Detail>

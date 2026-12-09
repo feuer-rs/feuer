@@ -51,7 +51,7 @@ Since every write is best-effort, we can take the liberty of packing small objec
 Larger objects reserve consecutive whole 1-MiB chunks so every entry's payload occupies one
 contiguous disk byte range. Metadata lives in separate 1-MiB metadata chunks
 organized into 4-KiB pages (see the
-[on-disk format specification](https://github.com/feuer-rs/feuer/blob/main/format.md)).
+[on-disk format specification](https://github.com/feuer-rs/feuer/blob/main/docs/format.md)).
 
 ```text
 Small objects share a chunk       A large object spans chunks
