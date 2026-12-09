@@ -14,7 +14,7 @@ export default {
       docs: {
         routeBasePath: '/',
         sidebarPath: './sidebars.js',
-        editUrl: 'https://github.com/feuer-rs/feuer/edit/main/website/',
+        editUrl: 'https://github.com/feuer-rs/feuer/edit/website/website/',
       },
       blog: false,
       theme: {
