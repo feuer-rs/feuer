@@ -11,36 +11,7 @@ obscure it with additional checks, that contradict the contract.
 
 # Comments
 
-Do not use semicolons in comments. Keep comments clear, precise, and grammatically correct.
-
-# Experiments
-
-Store tested configurations, raw data, and summaries in this repository under `experiments/`, not in `../replay-feuer`.
-Keep experiment artifacts local and ignored by Git. Preserve useful conclusions and maintained procedures in the project documentation, and regression coverage in tests.
-
-# Linux SSD testing
-
-Machine: `ssh m8g-32cpu-local-ssd-2`. Use this host for SSD tests and benchmarks.
-Follow [the timed SSD replay instructions](timed-replay.md).
-Replay 10m capture by default. Do not launch extra repetitions
-without an explicit request. Present the captured metrics, not only runtime/write counts.
-From the project checkout on that host:
-
-```sh
-PATH="$HOME/.cargo/bin:$PATH" TMPDIR=/mnt/local-ssd cargo test --locked -p feuer-storage --lib
-```
-
-# Disk chunks
-
-Metadata occupies 1-MiB chunks. Their last 4-KiB page stores the next metadata chunk address. 
-
-Allocation is a runtime, in-memory construct, not an on-disk structure.
-Describe the disk layout in terms of chunks, metadata pages, and payload byte ranges, not allocations.
-
-Each entry's payload occupies one contiguous disk byte range, with no metadata gaps. 
-Reserve consecutive whole chunks; never assemble an entry from scattered free chunks. 
-Metadata records one payload address and length.
-Metadata is separate from payload chunks, including when an entry spans multiple chunks.
+Do not use semicolons in comments. Keep comments clear and precise, and minimal.
 
 # Naming
 

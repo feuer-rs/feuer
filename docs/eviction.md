@@ -127,7 +127,7 @@ ordering that could deadlock with cache operations. Applications own the persist
 and cleanup of their scoring metadata, including after eviction. Separate tier
 scorers identify the tier without adding a tier argument to the scoring contract.
 
-See [environment variables](README.md#environment-variables) for tuning settings.
+See [environment variables](../README.md#environment-variables) for tuning settings.
 
 ## Lessons from historical comparisons
 

@@ -1,7 +1,7 @@
 # Access-trace replay
 
 Replay recorded cache requests against Feuer with a fresh cache. The tool reads
-[FETR v1 packages](../access-trace.md) and measures how the current cache
+[FETR v1 packages](../docs/access-trace.md) and measures how the current cache
 handles the workload. Recorded outcomes are used for diagnostics and object lengths.
 The replay cache determines its own hits, misses, evictions, admissions, and writes.
 
@@ -30,13 +30,10 @@ are read directly, without extraction.
 
 - Use **100 GB memory and 500 GB disk**, with the exact decimal byte counts above.
   Change these capacities only when explicitly requested.
-- Use `ssh m8g-32cpu-local-ssd-2` for SSD tests. Follow the
-  [timed replay procedure](../timed-replay.md) for allocator
-  matching, host checks, OS/device measurements, and reporting.
 - Replay the first 10 minutes by default with `--trace-seconds 600`. Run additional
   comparison repetitions only when explicitly requested.
 - Compare matched settings with fresh caches. Replay uses the current
-  [retrieval-cost scorer](../eviction.md#current-scoring).
+  [retrieval-cost scorer](../docs/eviction.md#current-scoring).
 
 Keep private traces, object identities, and raw results in ignored local experiment
 folders under `experiments/cache/`. Preserve useful conclusions in project documentation.

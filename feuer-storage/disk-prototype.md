@@ -43,7 +43,7 @@ Larger entries write independently without flushing pending small entries. Closi
 
 After a region's payload writes finish, accepted entries update metadata in memory and publish into the index.
 One periodic writer initializes new metadata chunks in full and persists dirty pages every
-second, best-effort; see the [write contract](../format.md#write-ordering-and-reuse). Sleeping does not keep the cache open.
+second, best-effort; see the [write contract](../docs/format.md#write-ordering-and-reuse). Sleeping does not keep the cache open.
 
 Publication rechecks object presence. Objects already indexed and entries that cannot fit are skipped.
 Later writes may replace or evict entries published earlier in the same batch. A write failure releases
@@ -93,7 +93,7 @@ Closing the in-memory index does not invalidate live entries needed by the next 
 
 ## Format and recovery
 
-[format.md](../format.md) documents experimental **v16**: the global header, shard boundaries,
+[format.md](../docs/format.md) documents experimental **v16**: the global header, shard boundaries,
 fixed chain starts, page headers, entry records, checksums, and write ordering. The first chunk
 is reserved for the global header, including the application payload version, file capacity, and
 random 16-byte SipHash key. Compatible reopens preserve the key. Resets generate a new key.

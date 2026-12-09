@@ -1,6 +1,6 @@
 # Feuer
 
-![Feuer — cost-aware tiered cache, with a flaming horse logo](https://raw.githubusercontent.com/feuer-rs/feuer/main/full_logo.svg?v=cfeda6a)
+![Feuer — cost-aware tiered cache, with a flaming horse logo](https://raw.githubusercontent.com/feuer-rs/feuer/main/logo/full_logo.svg?v=cfeda6a)
 
 [Guide](https://feuer-rs.github.io/) · [API reference](https://docs.rs/feuer) · [crates.io](https://crates.io/crates/feuer)
 
@@ -145,7 +145,7 @@ charged byte. Its default cost model weights bytes. Configure a per-request cost
 to account for fixed fetch overhead, or provide a scorer for computation costs.
 Memory and disk can use different scorers.
 
-See [eviction](eviction.md) for the formula, configuration examples, and trade-offs.
+See [eviction](docs/eviction.md) for the formula, configuration examples, and trade-offs.
 
 ### Memory shards
 
@@ -188,9 +188,8 @@ cargo test -p feuer -p feuer-memory -p feuer-historian -p feuer-utils
 ```
 
 For internals, see the [architecture](https://feuer-rs.github.io/architecture), [I/O queues](https://feuer-rs.github.io/queues),
-[disk format](format.md), and [implementation status](implementation-status.md).
-See [timed SSD replay](timed-replay.md), the
-[storage read/write benchmark](feuer-storage/read-write-benchmark.md), and the
+and [disk format](docs/format.md).
+See the [storage read/write benchmark](feuer-storage/read-write-benchmark.md) and the
 [recovery benchmark](feuer-storage/recovery-benchmark.md) for performance validation.
 
 ## License

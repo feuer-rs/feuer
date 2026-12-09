@@ -2,8 +2,8 @@
 
 Register an async closure with `cache.with_trace(deliver_package)` before sharing the
 cache. The callback receives uncompressed access-trace packages as `bytes::Bytes`.
-Persist them unchanged. See [the file-writing example](feuer/examples/trace_to_disk.rs).
-Read and replay FETR packages with [the replay tools](feuer-replay/README.md).
+Persist them unchanged. See [the file-writing example](../feuer/examples/trace_to_disk.rs).
+Read and replay FETR packages with [the replay tools](../feuer-replay/README.md).
 
 - Cloned handles share request IDs and a 65,536-event queue. Lookups wait when the
   queue is full. A background task batches events into packages and calls
