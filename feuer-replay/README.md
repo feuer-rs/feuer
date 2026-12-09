@@ -33,7 +33,7 @@ are read directly, without extraction.
 - Replay the first 10 minutes by default with `--trace-seconds 600`. Run additional
   comparison repetitions only when explicitly requested.
 - Compare matched settings with fresh caches. Replay uses the current
-  [retrieval-cost scorer](../docs/eviction.md#current-scoring).
+  [retrieval-cost scorer](../docs/eviction.md#fetch-cost-default).
 
 Keep private traces, object identities, and raw results in ignored local experiment
 folders under `experiments/cache/`. Preserve useful conclusions in project documentation.
