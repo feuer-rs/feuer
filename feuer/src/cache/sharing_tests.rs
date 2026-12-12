@@ -25,7 +25,7 @@ fn assert_pending(future: Pin<&mut impl Future>) {
 }
 
 fn pending_count(cache: &Cache) -> usize {
-    cache.inner.pending_fetches.lock().unwrap().len()
+    cache.inner.pending_fetches.len()
 }
 
 #[tokio::test]
@@ -168,6 +168,7 @@ async fn old_waiter_cannot_remove_a_new_attempt() {
     assert_pending(waiter.as_mut());
     release.notify_one();
     assert_eq!(first.await, Err(GetOrFetchError::Callback("old failure")));
+    assert_eq!(pending_count(&cache), 0);
     let mut replacement = Box::pin(cache.get_or_fetch("object", pending::<Result<Bytes, &str>>));
     assert_pending(replacement.as_mut());
     assert_eq!(waiter.await, Err(GetOrFetchError::Callback("old failure")));
@@ -192,7 +193,7 @@ fn simultaneous_cancellation_removes_the_last_callers() {
             drop(second);
         });
     });
-    assert!(pending.lock().unwrap().is_empty());
+    assert_eq!(pending.len(), 0);
 }
 
 #[tokio::test]

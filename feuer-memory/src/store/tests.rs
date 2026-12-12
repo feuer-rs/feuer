@@ -350,9 +350,10 @@ fn default_shard_count_scales_with_capacity() {
         (8 * gib, 1),
         (16 * gib - 1, 1),
         (16 * gib, 2),
+        (24 * gib, 4),
         (32 * gib, 4),
         (256 * gib, 32),
-        (300_000_000_000, 34),
+        (300_000_000_000, 64),
         (512 * gib, 64),
         (1024 * gib, 128),
     ] {
@@ -365,8 +366,8 @@ fn default_shard_count_scales_with_capacity() {
 }
 
 #[test]
-fn explicit_shard_count_overrides_capacity_default() {
-    let cache = MemoryCache::with_metrics_and_shards(1024, MemoryMetrics::noop(), 4);
+fn explicit_shard_count_overrides_capacity_default_and_rounds_to_power_of_two() {
+    let cache = MemoryCache::with_metrics_and_shards(1024, MemoryMetrics::noop(), 3);
     assert_eq!(cache.shards.len(), 4);
     assert_eq!(cache.capacity(), 1024);
 }

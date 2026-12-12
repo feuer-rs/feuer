@@ -48,9 +48,9 @@ without reading payload chunks. Payload checksums are verified when entries are 
   A custom filename uses `.feuer.<filename>.lock`.
 - Integers are unsigned little-endian. Addresses are absolute byte offsets in the backing file.
 - File capacity is a multiple of 1 MiB and at least 2 MiB (the header chunk plus at least one shard chunk).
-- Chunks after the header are partitioned into `N = clamp((capacity / 1 MiB - 1) / 128, 1, 64)` shards.
+- Chunks after the header are partitioned into `N = next_power_of_two(clamp((capacity / 1 MiB - 1) / 128, 1, 64))` shards.
   With `C = capacity / 1 MiB - 1`, shard `i` owns chunks `[1 + floor(C * i / N), 1 + floor(C * (i + 1) / N))`.
-- Each shard's metadata chain starts at its first chunk. Keys map to shard `key_hash % N`.
+- Each shard's metadata chain starts at its first chunk. Keys map to shard `key_hash & (N - 1)`.
 - Chunk roles and free space are derived from the metadata chains on open.
 
 ## Global header
@@ -60,7 +60,7 @@ The first 4 KiB of chunk 0 contain:
 | Offset | Bytes | Field |
 | --- | --- | --- |
 | 0 | 8 | Seed-zero XXHash64 of header bytes `[8, 4096)` |
-| 8 | 8 | ASCII format tag: `FEUHDR16` |
+| 8 | 8 | ASCII format tag: `FEUHDR17` |
 | 16 | 8 | Application payload version, default `0` |
 | 24 | 8 | File capacity in bytes, aligned to 1 MiB |
 | 32 | 16 | Random per-cache SipHash secret |

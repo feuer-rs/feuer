@@ -209,7 +209,7 @@ impl DiskCache {
         }
         let capacity = capacity / CHUNK_BYTES * CHUNK_BYTES;
         let file = DataFile::open_with_io_queues(directory, &file_name, capacity, io_metrics, buffer_pool, io_queues)?;
-        let num_shards = ((capacity - CHUNK_BYTES) / (128 * CHUNK_BYTES)).clamp(1, 64) as usize;
+        let num_shards = (((capacity - CHUNK_BYTES) / (128 * CHUNK_BYTES)).clamp(1, 64) as usize).next_power_of_two();
         let key_hasher = header::clear_incompatible_metadata(&file, payload_version, num_shards)?;
         let shards = (0..num_shards)
             .map(|shard_index| {
@@ -524,7 +524,7 @@ impl Drop for DiskEntryIndex {
 
 impl DiskCacheInner {
     fn shard_index_for_key(&self, key: &ObjectKeyHash) -> usize {
-        (key.0 % self.shards.len() as u128) as usize
+        key.0 as usize & (self.shards.len() - 1)
     }
 }
 

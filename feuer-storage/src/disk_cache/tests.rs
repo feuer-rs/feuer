@@ -42,7 +42,7 @@ pub(super) fn download(seed: u64, length: usize) -> Bytes {
 pub(super) fn open_test_cache(capacity: u64) -> (TempDir, DiskCache) {
     let directory = tempfile::tempdir().unwrap();
     // Keep the requested payload capacity, plus one metadata chunk per shard and the global header.
-    let shards = (capacity / (128 * CHUNK_BYTES)).clamp(1, 64);
+    let shards = (capacity / (128 * CHUNK_BYTES)).clamp(1, 64).next_power_of_two();
     let cache = DiskCache::open(
         directory.path(),
         capacity + (shards + 1) * CHUNK_BYTES,

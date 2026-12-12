@@ -4,7 +4,6 @@
 
 use std::{
     array::from_fn,
-    hash::BuildHasher,
     num::NonZeroU64,
     sync::{
         Arc,
@@ -16,7 +15,7 @@ use std::{
 
 use feuer_utils::ObjectKeyHash;
 use parking_lot::Mutex;
-use rustc_hash::{FxBuildHasher, FxHashMap};
+use rustc_hash::FxHashMap;
 
 /// Independent of the number of memory or disk cache shards.
 const ACCESS_HISTORY_SHARDS: usize = 64;
@@ -142,7 +141,7 @@ impl ObjectAccessHistories {
     }
 
     fn shard(&self, key: &ObjectKeyHash) -> &Mutex<FxHashMap<ObjectKeyHash, DecayedRequestCount>> {
-        &self.shards[FxBuildHasher.hash_one(key) as usize % self.shards.len()]
+        &self.shards[key.0 as usize & (ACCESS_HISTORY_SHARDS - 1)]
     }
 }
 

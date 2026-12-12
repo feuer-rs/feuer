@@ -1,3 +1,5 @@
+use futures_util::FutureExt;
+
 use super::*;
 use crate::test_metrics::{registry, value};
 use std::sync::{

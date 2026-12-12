@@ -1,58 +1,132 @@
 use std::{
     any::{Any, TypeId},
-    collections::HashMap,
+    array::from_fn,
+    future::Future,
     ptr,
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, OnceLock, Weak},
 };
 
-use futures_util::future::{BoxFuture, Shared};
+use futures_util::{
+    FutureExt,
+    future::{BoxFuture, Shared},
+};
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 
 use super::{FetchResult, ObjectKeyHash};
 
+const PENDING_FETCH_SHARDS: usize = 64;
+
 type FetchKey = (ObjectKeyHash, TypeId);
-pub(super) type PendingFetches = Arc<Mutex<HashMap<FetchKey, Weak<dyn Any + Send + Sync>>>>;
+type PendingFetchShard = Mutex<FxHashMap<FetchKey, Weak<dyn Any + Send + Sync>>>;
+
+#[derive(Clone)]
+pub(super) struct PendingFetches {
+    shards: Arc<[PendingFetchShard; PENDING_FETCH_SHARDS]>,
+}
+
+impl Default for PendingFetches {
+    fn default() -> Self {
+        Self {
+            shards: Arc::new(from_fn(|_| Mutex::default())),
+        }
+    }
+}
+
+impl PendingFetches {
+    fn shard(&self, key: ObjectKeyHash) -> &PendingFetchShard {
+        &self.shards[key.0 as usize & (PENDING_FETCH_SHARDS - 1)]
+    }
+
+    /// Removes `key` from the registry when its entry still points to `entry_ptr`.
+    /// Existing waiters keep the completed result. Pointer identity protects a newer fetch.
+    fn remove(&self, key: &FetchKey, entry_ptr: *const ()) {
+        let mut entries = self.shard(key.0).lock();
+        if entries
+            .get(key)
+            .is_some_and(|entry| ptr::addr_eq(entry.as_ptr(), entry_ptr))
+        {
+            entries.remove(key);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn len(&self) -> usize {
+        self.shards.iter().map(|shard| shard.lock().len()).sum()
+    }
+}
+
+/// Removes the pending fetch entry once the shared future completes or is cancelled.
+/// Holding a `Weak` keeps the `Arc` allocation address reserved until pointer comparison finishes.
+struct RemoveOnDrop {
+    key: FetchKey,
+    registry: PendingFetches,
+    entry: Weak<dyn Any + Send + Sync>,
+}
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        self.registry.remove(&self.key, self.entry.as_ptr().cast());
+    }
+}
 
 /// A disk-or-source fetch owned by its callers. The registry holds weak references.
 /// Any waiter can drive the fetch. Dropping the last caller cancels it.
 pub(super) struct PendingFetch<E> {
     key: FetchKey,
     registry: PendingFetches,
-    pub(super) result: OnceLock<Shared<BoxFuture<'static, FetchResult<E>>>>,
+    result: OnceLock<Shared<BoxFuture<'static, FetchResult<E>>>>,
 }
 
 impl<E: Send + Sync + 'static> PendingFetch<E> {
     pub(super) fn join(registry: &PendingFetches, key: ObjectKeyHash) -> Arc<Self> {
-        let key = (key, TypeId::of::<E>());
-        let mut entries = registry.lock().unwrap();
-        if let Some(fetch) = entries.get(&key).and_then(Weak::upgrade) {
+        let fetch_key = (key, TypeId::of::<E>());
+        let mut entries = registry.shard(key).lock();
+        if let Some(fetch) = entries.get(&fetch_key).and_then(Weak::upgrade) {
             return fetch.downcast().expect("fetch key includes its error type");
         }
         let fetch = Arc::new(Self {
-            key,
+            key: fetch_key,
             registry: registry.clone(),
             result: OnceLock::new(),
         });
-        entries.insert(key, Arc::downgrade(&(fetch.clone() as Arc<dyn Any + Send + Sync>)));
+        entries.insert(
+            fetch_key,
+            Arc::downgrade(&(fetch.clone() as Arc<dyn Any + Send + Sync>)),
+        );
         fetch
     }
 }
 
-impl<E> PendingFetch<E> {
-    /// Remove this fetch from the registry. Existing waiters keep its result.
-    /// Pointer identity protects a newer fetch for the same key and error type.
-    pub(super) fn remove_from_registry(&self) {
-        let mut entries = self.registry.lock().unwrap();
-        if entries
-            .get(&self.key)
-            .is_some_and(|entry| ptr::addr_eq(entry.as_ptr(), self))
-        {
-            entries.remove(&self.key);
-        }
+impl<E: Clone + Send + Sync + 'static> PendingFetch<E> {
+    pub(super) fn shared<F, Fut>(self: &Arc<Self>, make_future: F) -> Shared<BoxFuture<'static, FetchResult<E>>>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = FetchResult<E>> + Send + 'static,
+    {
+        self.result
+            .get_or_init(|| {
+                let future = make_future();
+                let guard = RemoveOnDrop {
+                    key: self.key,
+                    registry: self.registry.clone(),
+                    entry: Arc::downgrade(&(self.clone() as Arc<dyn Any + Send + Sync>)),
+                };
+                async move {
+                    let _guard = guard;
+                    future.await
+                }
+                .boxed()
+                .shared()
+            })
+            .clone()
     }
 }
 
 impl<E> Drop for PendingFetch<E> {
     fn drop(&mut self) {
-        self.remove_from_registry();
+        if self.result.get_mut().is_none() {
+            self.registry.remove(&self.key, (self as *const Self).cast());
+        }
     }
 }

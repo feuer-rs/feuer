@@ -8,7 +8,7 @@ use super::{DiskCacheError, recovery::shard_disk_range};
 use crate::{DataFile, allocation::CHUNK_BYTES};
 
 const HEADER_BYTES: usize = 4096;
-const FORMAT_TAG: &[u8; 8] = b"FEUHDR16";
+const FORMAT_TAG: &[u8; 8] = b"FEUHDR17";
 
 /// Clears shard metadata chains when the file header is incompatible, then writes a replacement.
 /// A matching format, payload version, capacity, and header checksum preserve the file and SipHash key.
@@ -244,7 +244,7 @@ mod tests {
             assert!(cache.insert(ObjectKeyHash(1), download(0, 1)).await.unwrap());
             cache.write_dirty_metadata_pages().await;
             let header = cache.disk.file.read_at(0, HEADER_BYTES).await.unwrap();
-            assert_eq!(&header[8..16], b"FEUHDR16");
+            assert_eq!(&header[8..16], b"FEUHDR17");
             assert_eq!(header[16..24], 7u64.to_le_bytes());
             assert_eq!(header[24..32], (384 * CHUNK_BYTES).to_le_bytes());
             assert_eq!(header[32..48], cache.key_hasher().key());
@@ -254,7 +254,7 @@ mod tests {
                 corrupt_header[offset] ^= 1;
                 if offset == 8 {
                     // The old format must be rejected even with an intact checksum.
-                    corrupt_header[8..16].copy_from_slice(b"FEUHDR15");
+                    corrupt_header[8..16].copy_from_slice(b"FEUHDR16");
                     corrupt_header[32..].fill(0);
                     let checksum = XxHash64::oneshot(0, &corrupt_header[8..]);
                     corrupt_header[..8].copy_from_slice(&checksum.to_le_bytes());

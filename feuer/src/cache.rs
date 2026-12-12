@@ -19,7 +19,6 @@ use feuer_memory::{
 #[cfg(all(target_os = "linux", feature = "disk"))]
 use feuer_storage::{DiskCache, DiskCacheOptions, DiskMetrics, IoMetrics};
 use feuer_utils::{ObjectKeyHash, ObjectKeyHasher, config::read_env_number};
-use futures_util::FutureExt;
 use mixtrics::{
     metrics::{BoxedCounter, BoxedRegistry},
     registry::noop::NoopMetricsRegistry,
@@ -162,9 +161,9 @@ impl<'a> CacheBuilder<'a> {
         self
     }
 
-    /// Sets the number of memory cache shards. Must be positive.
+    /// Sets the number of memory cache shards. Must be positive and is rounded up to the next power of two.
     /// Overrides `FEUER_MEMORY_SHARD_COUNT`, which defaults to one shard per 8 GiB
-    /// of memory capacity, rounded down, with at least one shard.
+    /// of memory capacity, rounded down, with at least one shard, then rounded up to the next power of two.
     pub fn memory_shard_count(mut self, count: usize) -> Self {
         self.memory_shard_count = Some(count);
         self
@@ -230,6 +229,9 @@ impl<'a> CacheBuilder<'a> {
         if memory_shard_count == 0 {
             return Err(CacheConfigError::InvalidMemoryShardCount);
         }
+        let memory_shard_count = memory_shard_count
+            .checked_next_power_of_two()
+            .ok_or(CacheConfigError::InvalidMemoryShardCount)?;
         if Path::new(&self.file_name).file_name() != Some(OsStr::new(&self.file_name))
             || self.file_name.contains('\0')
             || self.file_name.starts_with(".feuer.")
@@ -655,18 +657,9 @@ impl Cache {
             (LookupOutcome::MemoryHit, Ok(bytes))
         } else {
             let fetch = PendingFetch::<E>::join(&self.inner.pending_fetches, object_key);
-            let result = fetch
-                .result
-                .get_or_init(|| {
-                    self.clone()
-                        .fetch(object_key, should_fall_through, callback)
-                        .boxed()
-                        .shared()
-                })
-                .clone()
-                .await;
-            fetch.remove_from_registry();
-            result
+            fetch
+                .shared(|| self.clone().fetch(object_key, should_fall_through, callback))
+                .await
         };
         let payload_length = result.as_ref().map(|bytes| bytes.len() as u64).unwrap_or(0);
         self.inner.metrics.record(outcome, started.elapsed(), payload_length);

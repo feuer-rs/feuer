@@ -132,7 +132,7 @@ mod tests {
 
     #[test]
     fn memory_shard_count() {
-        for (capacity, expected) in [(0, 1), (1, 1), (100 * 1024 * 1024 * 1024, 12)] {
+        for (capacity, expected) in [(0, 1), (1, 1), (100 * 1024 * 1024 * 1024, 16)] {
             assert_eq!(
                 builder()
                     .memory_capacity(capacity)
@@ -143,7 +143,7 @@ mod tests {
             );
             let cache = builder()
                 .memory_capacity(capacity)
-                .memory_shard_count(4)
+                .memory_shard_count(3)
                 .open()
                 .unwrap();
             assert_eq!(cache.config().memory_shard_count(), 4);
@@ -179,6 +179,7 @@ mod tests {
             "FEUER_TEST_MEMORY_SHARD_COUNT_CHILD",
             &[
                 (None, "1"),
+                (Some("3"), "4"),
                 (Some("16"), "16"),
                 (Some("0"), "error"),
                 (Some("bad"), "error"),

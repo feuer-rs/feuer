@@ -32,6 +32,8 @@ feuer-memory = { workspace = true }
 feuer-utils = { workspace = true }
 futures-util = { workspace = true }
 mixtrics = { workspace = true }
+parking_lot = { workspace = true }
+rustc-hash = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync"] }
 

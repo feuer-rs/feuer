@@ -2,13 +2,12 @@ mod shard;
 #[cfg(test)]
 mod tests;
 
-use std::{fmt, hash::BuildHasher, sync::Arc};
+use std::{fmt, sync::Arc};
 
 use bytes::Bytes;
 use feuer_historian::ObjectAccessHistories;
 use feuer_utils::ObjectKeyHash;
 use parking_lot::Mutex;
-use rustc_hash::FxBuildHasher;
 
 use self::shard::{InsertResult, MemoryCacheShard};
 use crate::{
@@ -18,7 +17,8 @@ use crate::{
 
 /// A sharded object cache with soft capacity.
 ///
-/// The default shard count is capacity divided by 8 GiB, rounded down, with at least one shard.
+/// The default shard count is capacity divided by 8 GiB, rounded down, with at least one shard,
+/// then rounded up to the next power of two.
 ///
 /// Each [`ObjectKeyHash`] identifies an immutable object. Lookups return its
 /// payload, sharing the entry's allocation without holding an entry guard.
@@ -62,7 +62,8 @@ impl MemoryCache {
         Self::with_metrics_and_shards(capacity, metrics, default_shard_count(capacity))
     }
 
-    /// Creates a cache with registered metrics and an explicit, positive shard count.
+    /// Creates a cache with registered metrics and an explicit, positive shard count
+    /// rounded up to the next power of two.
     pub fn with_metrics_and_shards(capacity: u64, metrics: Arc<MemoryMetrics>, num_shards: usize) -> Self {
         Self::with_shard_count(BufferPool::new(capacity, metrics), num_shards)
     }
@@ -84,6 +85,7 @@ impl MemoryCache {
 
     fn with_shard_count(buffer_pool: Arc<BufferPool>, num_shards: usize) -> Self {
         assert!(num_shards > 0, "memory cache requires at least one shard");
+        let num_shards = num_shards.next_power_of_two();
         let capacity = buffer_pool.capacity;
         let shards = (0..num_shards)
             .map(|shard_index| {
@@ -184,7 +186,7 @@ impl MemoryCache {
     ///
     /// The shard assignment is process-local and must never be persisted.
     fn shard_index(&self, object_key: &ObjectKeyHash) -> usize {
-        (FxBuildHasher.hash_one(object_key) % self.shards.len() as u64) as usize
+        object_key.0 as usize & (self.shards.len() - 1)
     }
 
     #[cfg(test)]
@@ -198,7 +200,8 @@ fn shard_capacity_for(total_capacity: u64, num_shards: usize, shard_index: usize
     total_capacity / num_shards + u64::from((shard_index as u64) < total_capacity % num_shards)
 }
 
-/// Returns one shard per 8 GiB of capacity, rounded down, with at least one shard.
+/// Returns one shard per 8 GiB of capacity, rounded down, with at least one shard,
+/// rounded up to the next power of two.
 pub fn default_shard_count(capacity: u64) -> usize {
-    (capacity / (8 * 1024 * 1024 * 1024)).max(1) as usize
+    ((capacity / (8 * 1024 * 1024 * 1024)).max(1) as usize).next_power_of_two()
 }
